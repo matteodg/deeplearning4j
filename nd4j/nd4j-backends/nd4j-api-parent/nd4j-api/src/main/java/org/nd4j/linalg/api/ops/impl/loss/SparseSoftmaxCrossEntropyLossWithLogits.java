@@ -88,10 +88,11 @@ public class SparseSoftmaxCrossEntropyLossWithLogits extends DynamicCustomOp {
     }
 
     @Override
-    public List<SDVariable> doDiff(List<SDVariable> grad){
-        //args: label, logits
+    public List<SDVariable> doDiff(List<SDVariable> grad) {
+        //args: label, logits. There is one loss, and so one upstream gradient, per label
         SDVariable labelsGrad = sameDiff.zerosLike(arg(0));
         SDVariable logitsGrad = new SparseSoftmaxCrossEntropyLossWithLogitsBp(sameDiff, arg(1), arg(0)).outputVariable();
-        return Arrays.asList(labelsGrad, logitsGrad);
+        SDVariable upstream = sameDiff.expandDims(grad.get(0), -1).castTo(arg(1).dataType());
+        return Arrays.asList(labelsGrad, logitsGrad.mul(upstream));
     }
 }
