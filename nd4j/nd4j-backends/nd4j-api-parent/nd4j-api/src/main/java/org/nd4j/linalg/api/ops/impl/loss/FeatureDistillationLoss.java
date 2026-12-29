@@ -20,6 +20,7 @@
 
 package org.nd4j.linalg.api.ops.impl.loss;
 
+import java.util.ArrayList;
 import lombok.NoArgsConstructor;
 import org.nd4j.autodiff.samediff.SDVariable;
 import org.nd4j.autodiff.samediff.SameDiff;
@@ -74,10 +75,16 @@ public class FeatureDistillationLoss extends DynamicCustomOp {
 
     @Override
     public List<SDVariable> doDiff(List<SDVariable> grad) {
-        if (args().length > 2) {
-            return Arrays.asList(new FeatureDistillationLossBp(sameDiff, arg(0), arg(1), arg(2)).outputVariables());
+        // FeatureDistillationLossBp returns the gradients of the loss itself; apply the upstream gradient of this scalar
+        SDVariable upstream = grad.get(0);
+        SDVariable[] bp = args().length > 2
+                ? new FeatureDistillationLossBp(sameDiff, arg(0), arg(1), arg(2)).outputVariables()
+                : new FeatureDistillationLossBp(sameDiff, arg(0), arg(1)).outputVariables();
+        List<SDVariable> gradients = new ArrayList<>(bp.length);
+        for (int i = 0; i < bp.length; i++) {
+            gradients.add(bp[i].mul(upstream.castTo(arg(i).dataType())));
         }
-        return Arrays.asList(new FeatureDistillationLossBp(sameDiff, arg(0), arg(1)).outputVariables());
+        return gradients;
     }
 
     @Override

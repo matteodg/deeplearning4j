@@ -65,7 +65,12 @@ public class AttentionDistillationLoss extends DynamicCustomOp {
 
     @Override
     public List<SDVariable> doDiff(List<SDVariable> grad) {
-        return Arrays.asList(new AttentionDistillationLossBp(sameDiff, arg(0), arg(1)).outputVariables());
+        // AttentionDistillationLossBp returns the gradients of the loss itself; apply the upstream gradient of this scalar
+        SDVariable upstream = grad.get(0);
+        SDVariable[] bp = new AttentionDistillationLossBp(sameDiff, arg(0), arg(1)).outputVariables();
+        return Arrays.asList(
+                bp[0].mul(upstream.castTo(arg(0).dataType())),
+                bp[1].mul(upstream.castTo(arg(1).dataType())));
     }
 
     @Override
