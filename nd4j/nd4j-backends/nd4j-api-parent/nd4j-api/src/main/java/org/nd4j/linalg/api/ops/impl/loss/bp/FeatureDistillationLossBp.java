@@ -26,6 +26,7 @@ import org.nd4j.autodiff.samediff.SameDiff;
 import org.nd4j.linalg.api.buffer.DataType;
 import org.nd4j.linalg.api.ops.DynamicCustomOp;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -82,16 +83,26 @@ public class FeatureDistillationLossBp extends DynamicCustomOp {
                 .add(sameDiff.transpose(uStudent).mmul(diff)).mul(scale);
         SDVariable outTeacher = kPrime.mul(scale).neg();
 
+        if (grad.size() > 2) {
+            // third output: dL/dProjection = scale * student^T * diff
+            SDVariable studentU = student.mmul(grad.get(2));
+            outStudent = outStudent.add(diff.mmul(sameDiff.transpose(grad.get(2)))
+                    .add(studentU.mmul(sameDiff.transpose(projection))).mul(scale));
+            outProjection = outProjection.add(sameDiff.transpose(student).mmul(studentU).mul(scale));
+            outTeacher = outTeacher.sub(studentU.mul(scale));
+        }
+
         return Arrays.asList(outStudent, outTeacher, outProjection);
     }
 
     @Override
     public List<DataType> calculateOutputDataTypes(List<DataType> inputDataTypes) {
-        return Arrays.asList(inputDataTypes.get(0), inputDataTypes.get(1));
+        // one gradient per input: student, teacher and, if present, the projection
+        return new ArrayList<>(inputDataTypes);
     }
 
     @Override
     public int getNumOutputs() {
-        return 2;
+        return args() != null && args().length > 2 ? 3 : 2;
     }
 }

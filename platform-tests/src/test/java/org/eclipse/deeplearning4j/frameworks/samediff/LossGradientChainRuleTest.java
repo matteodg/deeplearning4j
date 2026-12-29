@@ -29,6 +29,7 @@ import org.nd4j.linalg.BaseNd4jTestWithBackends;
 import org.nd4j.linalg.api.buffer.DataType;
 import org.nd4j.linalg.api.ndarray.INDArray;
 import org.nd4j.linalg.api.ops.impl.loss.*;
+import org.nd4j.linalg.api.ops.impl.loss.bp.FeatureDistillationLossBp;
 import org.nd4j.linalg.factory.Nd4j;
 import org.nd4j.linalg.factory.Nd4jBackend;
 
@@ -48,7 +49,7 @@ public class LossGradientChainRuleTest extends BaseNd4jTestWithBackends {
 
     private static final String[] UNWEIGHTED_LOSSES = {"sparseSoftmax", "sparseSoftmaxRank3", "softmaxWithLogits",
             "softmaxWithLogitsLastAxis", "softmaxWithLogitsAxis0", "l2", "contrastive", "attentionDistillation",
-            "featureDistillation"};
+            "featureDistillation", "featureDistillationProjected"};
 
     private DataType initialDataType;
 
@@ -69,6 +70,20 @@ public class LossGradientChainRuleTest extends BaseNd4jTestWithBackends {
         SameDiff sd = SameDiff.create();
         useInsideGraph(unweightedLoss(sd, loss));
         assertGradients(sd, loss);
+    }
+
+    /** All three gradients of the projected feature loss, differentiated once more. */
+    @ParameterizedTest
+    @MethodSource("configs")
+    public void testProjectedFeatureLossSecondOrder(Nd4jBackend backend) {
+        SameDiff sd = SameDiff.create();
+        SDVariable[] gradients = new FeatureDistillationLossBp(sd, sd.var("student", sequence(-0.8, 0.37, 3, 4)),
+                sd.var("teacher", sequence(0.9, -0.23, 3, 2)), sd.var("projection", sequence(-0.4, 0.13, 4, 2))).outputVariables();
+        assertEquals(3, gradients.length);
+        onlyLoss(gradients[0].mul(sd.constant(sequence(0.3, -0.11, 3, 4))).sum()
+                .add(gradients[1].mul(sd.constant(sequence(-0.6, 0.29, 3, 2))).sum())
+                .add(gradients[2].mul(sd.constant(sequence(0.8, -0.17, 4, 2))).sum()));
+        assertGradients(sd, "projected feature loss, second order");
     }
 
     /** The case that exposed the bug: masked per-token losses, where padding must not be trained. */
@@ -130,6 +145,9 @@ public class LossGradientChainRuleTest extends BaseNd4jTestWithBackends {
                         sd.var("teacher", sequence(0.9, -0.05, 1, 2, 3, 3))).outputVariable();
             case "featureDistillation":
                 return new FeatureDistillationLoss(sd, x, sd.var("teacher", sequence(0.9, -0.23, 3, 4))).outputVariable();
+            case "featureDistillationProjected":
+                return new FeatureDistillationLoss(sd, x, sd.var("teacher", sequence(0.9, -0.23, 3, 2)),
+                        sd.var("projection", sequence(-0.4, 0.13, 4, 2))).outputVariable();
             default: throw new IllegalArgumentException(loss);
         }
     }
