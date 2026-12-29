@@ -95,6 +95,14 @@ public abstract class BaseLoss extends DynamicCustomOp {
     }
 
     /**
+     * True if there is one loss value per example, computed over the last (class) axis of the predictions.
+     * Otherwise the shape of an unreduced loss broadcasts against the predictions.
+     */
+    protected boolean lossDropsClassAxis() {
+        return false;
+    }
+
+    /**
      * The gradient ops return the gradients of the loss itself, summed over all its values when it is not
      * reduced. The gradient arriving from the rest of the graph is applied here.
      */
@@ -111,13 +119,26 @@ public abstract class BaseLoss extends DynamicCustomOp {
 
         // One upstream value per loss value. With unit weights in the shape of the loss, the weight gradient
         // of the gradient op is the unweighted loss: exactly what each loss value contributes to dL/dweights.
+        if (lossDropsClassAxis()) {
+            upstream = withoutClassAxis(upstream);
+        }
         BaseLossBp unitWeights = lossBp(sameDiff.onesLike(upstream));
         SDVariable unweightedLoss = unitWeights.outputs().get(1);
         SDVariable perLoss = chain(unweightedLoss, upstream);
+        SDVariable atPredictions = lossDropsClassAxis() ? sameDiff.expandDims(upstream, -1) : upstream;
         return Arrays.asList(
-                chain(gradients.get(0), upstream),
-                unitWeights.reduceToWeights(unweightedLoss, arg(1), perLoss, false),
-                chain(gradients.get(2), upstream));
+                chain(gradients.get(0), atPredictions),
+                unitWeights.reduceToWeights(unweightedLoss, arg(1), perLoss, lossDropsClassAxis()),
+                chain(gradients.get(2), atPredictions));
+    }
+
+    /** The loss op returns [examples, 1] for rank 2 predictions but [a, b] for [a, b, classes]: use the latter form. */
+    private SDVariable withoutClassAxis(SDVariable perExample) {
+        long[] predictionsShape = arg(0).getShape();
+        if (predictionsShape != null) {
+            return perExample.reshape(Arrays.copyOf(predictionsShape, predictionsShape.length - 1));
+        }
+        return sameDiff.reshape(perExample, sameDiff.shape(arg(0).sum(false, -1)));
     }
 
     /** gradient * upstream, in the data type of the gradient */

@@ -52,7 +52,7 @@ public class LossGradientChainRuleTest extends BaseNd4jTestWithBackends {
 
     private static final String[] WEIGHTED_LOSSES = {"absoluteDifference", "cosineDistance", "hinge", "huber", "log",
             "logPoisson", "logPoissonFull", "meanPairwiseSquaredError", "meanSquaredError", "sigmoidCrossEntropy",
-            "sigmoidCrossEntropySmoothed"};
+            "sigmoidCrossEntropySmoothed", "softmaxCrossEntropy", "softmaxCrossEntropySmoothed", "softmaxCrossEntropyRank3"};
     private static final String[] UNWEIGHTED_LOSSES = {"sparseSoftmax", "sparseSoftmaxRank3", "softmaxWithLogits",
             "softmaxWithLogitsLastAxis", "softmaxWithLogitsAxis0", "l2", "contrastive", "attentionDistillation",
             "featureDistillation", "featureDistillationProjected"};
@@ -208,6 +208,9 @@ public class LossGradientChainRuleTest extends BaseNd4jTestWithBackends {
             case "meanSquaredError": return new MeanSquaredErrorLoss(sd, reduction, predictions, weights, labels).outputVariable();
             case "sigmoidCrossEntropy": return new SigmoidCrossEntropyLoss(sd, reduction, predictions, weights, labels, 0.0).outputVariable();
             case "sigmoidCrossEntropySmoothed": return new SigmoidCrossEntropyLoss(sd, reduction, predictions, weights, labels, 0.1).outputVariable();
+            case "softmaxCrossEntropyRank3":
+            case "softmaxCrossEntropy": return new SoftmaxCrossEntropyLoss(sd, reduction, predictions, weights, labels, 0.0).outputVariable();
+            case "softmaxCrossEntropySmoothed": return new SoftmaxCrossEntropyLoss(sd, reduction, predictions, weights, labels, 0.1).outputVariable();
             default: throw new IllegalArgumentException(loss);
         }
     }
@@ -243,11 +246,17 @@ public class LossGradientChainRuleTest extends BaseNd4jTestWithBackends {
     }
 
     private static INDArray predictions(String loss) {
+        if (loss.endsWith("Rank3")) {
+            return sequence(-0.83, 0.137, 2, 3, 4);
+        }
         // log loss needs values in (0, 1); the others stay clear of the kinks of abs, hinge and huber
         return loss.equals("log") ? sequence(0.12, 0.061, 3, 4) : sequence(-0.83, 0.137, 3, 4);
     }
 
     private static INDArray labels(String loss) {
+        if (loss.endsWith("Rank3")) {
+            return sequence(0.13, 0.021, 2, 3, 4);
+        }
         if (loss.startsWith("logPoisson")) {
             return sequence(1.21, 0.17, 3, 4);
         }
@@ -260,7 +269,12 @@ public class LossGradientChainRuleTest extends BaseNd4jTestWithBackends {
             case "scalar": return Nd4j.scalar(0.7);
             case "oneElement": return Nd4j.createFromArray(new double[]{0.7}).reshape(1, 1);
             case "perExample":
-                return sequence(0.4, 0.35, 3, 1);
+                if (loss.endsWith("Rank3")) {
+                    return sequence(0.4, 0.15, 2, 3);
+                }
+                return loss.startsWith("softmax") ? sequence(0.4, 0.35, 3) : sequence(0.4, 0.35, 3, 1);
+            case "column": return sequence(0.4, 0.35, 3, 1);
+            case "row": return sequence(0.4, 0.35, 1, 3);
             case "perOutput": return sequence(0.4, 0.15, 3, 4);
             default: throw new IllegalArgumentException(form);
         }
@@ -290,6 +304,12 @@ public class LossGradientChainRuleTest extends BaseNd4jTestWithBackends {
     }
 
     private static Stream<String> weightForms(String loss) {
+        if (loss.endsWith("Rank3")) {
+            return Stream.of("none", "scalar", "oneElement", "perExample");
+        }
+        if (loss.startsWith("softmax")) {
+            return Stream.of("none", "scalar", "oneElement", "perExample", "column", "row");
+        }
         return loss.equals("cosineDistance") || loss.equals("meanPairwiseSquaredError")
                 ? Stream.of("none", "scalar", "oneElement", "perExample")
                 : Stream.of("none", "scalar", "oneElement", "perExample", "perOutput");

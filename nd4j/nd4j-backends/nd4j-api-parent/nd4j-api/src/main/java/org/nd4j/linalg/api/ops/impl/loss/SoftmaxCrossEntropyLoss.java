@@ -26,12 +26,12 @@ import org.nd4j.autodiff.samediff.SDVariable;
 import org.nd4j.autodiff.samediff.SameDiff;
 import org.nd4j.imports.NoOpNameFoundException;
 import org.nd4j.linalg.api.ndarray.INDArray;
+import org.nd4j.linalg.api.ops.impl.loss.bp.BaseLossBp;
 import org.nd4j.linalg.api.ops.impl.loss.bp.SoftmaxCrossEntropyLossBp;
 import org.tensorflow.framework.AttrValue;
 import org.tensorflow.framework.GraphDef;
 import org.tensorflow.framework.NodeDef;
 
-import java.util.List;
 import java.util.Map;
 
 @NoArgsConstructor
@@ -97,13 +97,15 @@ public class SoftmaxCrossEntropyLoss extends BaseLoss {
     }
 
     @Override
-    public List<SDVariable> doDiff(List<SDVariable> grad) {
-        // No external gradient
-        // Args are: predictions, weights, label
+    protected BaseLossBp lossBp(SDVariable weights) {
         if (tArguments.size() > 0) {
             this.labelSmoothing = tArguments.get(tArguments.size() - 1);
         }
-        return new SoftmaxCrossEntropyLossBp(sameDiff, lossReduce, arg(0), arg(1), arg(2), this.labelSmoothing)
-                .outputs();
+        return new SoftmaxCrossEntropyLossBp(sameDiff, lossReduce, arg(0), weights, arg(2), this.labelSmoothing);
+    }
+
+    @Override
+    protected boolean lossDropsClassAxis() {
+        return true;
     }
 }
