@@ -24,9 +24,9 @@ import org.nd4j.autodiff.loss.LossReduce;
 import org.nd4j.autodiff.samediff.SDVariable;
 import org.nd4j.autodiff.samediff.SameDiff;
 import org.nd4j.linalg.api.ndarray.INDArray;
+import org.nd4j.linalg.api.ops.impl.loss.bp.BaseLossBp;
 import org.nd4j.linalg.api.ops.impl.loss.bp.MeanPairwiseSquaredErrorLossBp;
 
-import java.util.List;
 
 /**
  * Mean Pairwise Squared Error Loss
@@ -55,9 +55,7 @@ public class MeanPairwiseSquaredErrorLoss extends BaseLoss {
     }
 
     @Override
-    public List<SDVariable> doDiff(List<SDVariable> grad){
-        //No external gradient
-        //Args are: predictions, weights, label
-        return new MeanPairwiseSquaredErrorLossBp(sameDiff, lossReduce, arg(0), arg(1), arg(2)).outputs();
+    protected BaseLossBp lossBp(SDVariable weights) {
+        return new MeanPairwiseSquaredErrorLossBp(sameDiff, lossReduce, arg(0), weights, arg(2));
     }
 }

@@ -22,6 +22,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.nd4j.autodiff.loss.LossReduce;
 import org.nd4j.autodiff.samediff.SDVariable;
 import org.nd4j.autodiff.samediff.SameDiff;
 import org.nd4j.autodiff.validation.GradCheckUtil;
@@ -35,8 +36,10 @@ import org.nd4j.linalg.factory.Nd4jBackend;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Map;
 import java.util.stream.Stream;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -47,6 +50,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 public class LossGradientChainRuleTest extends BaseNd4jTestWithBackends {
 
+    private static final String[] WEIGHTED_LOSSES = {"absoluteDifference", "cosineDistance", "hinge", "huber", "log",
+            "logPoisson", "logPoissonFull", "meanPairwiseSquaredError", "meanSquaredError", "sigmoidCrossEntropy",
+            "sigmoidCrossEntropySmoothed"};
     private static final String[] UNWEIGHTED_LOSSES = {"sparseSoftmax", "sparseSoftmaxRank3", "softmaxWithLogits",
             "softmaxWithLogitsLastAxis", "softmaxWithLogitsAxis0", "l2", "contrastive", "attentionDistillation",
             "featureDistillation", "featureDistillationProjected"};
@@ -62,6 +68,36 @@ public class LossGradientChainRuleTest extends BaseNd4jTestWithBackends {
     @AfterEach
     public void after() {
         Nd4j.setDataType(initialDataType);
+    }
+
+    @ParameterizedTest(name = "{1}")
+    @MethodSource("perExampleCases")
+    public void testPerExampleLossInsideGraph(Nd4jBackend backend, String caseName, String loss, String weightForm,
+                                              boolean arrayInputs) {
+        checkWeightedLoss(caseName, loss, LossReduce.NONE, weightForm, arrayInputs);
+    }
+
+    @ParameterizedTest(name = "{1}")
+    @MethodSource("reducedCases")
+    public void testReducedLossInsideGraph(Nd4jBackend backend, String caseName, String loss, LossReduce reduction,
+                                           String weightForm) {
+        checkWeightedLoss(caseName, loss, reduction, weightForm, false);
+    }
+
+    private static void checkWeightedLoss(String caseName, String loss, LossReduce reduction, String weightForm,
+                                          boolean arrayInputs) {
+        SameDiff sd = SameDiff.create();
+        SDVariable predictions = sd.var("predictions", predictions(loss));
+        SDVariable labels = sd.var("labels", labels(loss));
+        INDArray weightValues = weights(loss, weightForm);
+        SDVariable weights = weightValues == null ? null : sd.var("weights", weightValues);
+        if (arrayInputs) {
+            // op outputs have no static shape, so the gradient has to be built from runtime shapes
+            predictions = predictions.mul(1.1);
+            weights = weights == null ? null : weights.mul(0.9);
+        }
+        useInsideGraph(weightedLoss(sd, loss, reduction, predictions, weights, labels));
+        assertGradients(sd, caseName);
     }
 
     @ParameterizedTest(name = "{1}")
@@ -120,6 +156,26 @@ public class LossGradientChainRuleTest extends BaseNd4jTestWithBackends {
         }
     }
 
+    /** A loss that is itself the training loss keeps the gradient it always had. */
+    @ParameterizedTest(name = "{1}")
+    @MethodSource("terminalCases")
+    public void testTerminalLossMatchesExplicitSum(Nd4jBackend backend, String caseName, String loss, LossReduce reduction) {
+        Map<String, INDArray> terminal = null;
+        Map<String, INDArray> summed = null;
+        for (boolean sum : new boolean[]{false, true}) {
+            SameDiff sd = SameDiff.create();
+            SDVariable out = weightedLoss(sd, loss, reduction, sd.var("predictions", predictions(loss)),
+                    sd.var("weights", weights(loss, "perExample")), sd.var("labels", labels(loss)));
+            (sum ? out.sum() : out).markAsLoss();
+            Map<String, INDArray> g = sd.calculateGradients(Collections.emptyMap(), "predictions", "weights", "labels");
+            if (sum) summed = g; else terminal = g;
+        }
+        for (String name : terminal.keySet()) {
+            assertArrayEquals(summed.get(name).shape(), terminal.get(name).shape(), caseName + " " + name);
+            assertTrue(summed.get(name).equalsWithEps(terminal.get(name), 1e-10), caseName + " " + name);
+        }
+    }
+
     /** Uneven factors per element plus a non-linear step, so that a lost upstream gradient cannot cancel out. */
     private static void useInsideGraph(SDVariable loss) {
         long[] shape = loss.eval().shape();
@@ -136,6 +192,24 @@ public class LossGradientChainRuleTest extends BaseNd4jTestWithBackends {
 
     private static void assertGradients(SameDiff sd, String caseName) {
         assertTrue(GradCheckUtil.checkGradients(sd, null), "Gradient check failed for " + caseName);
+    }
+
+    private static SDVariable weightedLoss(SameDiff sd, String loss, LossReduce reduction, SDVariable predictions,
+                                           SDVariable weights, SDVariable labels) {
+        switch (loss) {
+            case "absoluteDifference": return new AbsoluteDifferenceLoss(sd, reduction, predictions, weights, labels).outputVariable();
+            case "cosineDistance": return new CosineDistanceLoss(sd, reduction, predictions, weights, labels, 1).outputVariable();
+            case "hinge": return new HingeLoss(sd, reduction, predictions, weights, labels).outputVariable();
+            case "huber": return new HuberLoss(sd, reduction, predictions, weights, labels, 0.6).outputVariable();
+            case "log": return new LogLoss(sd, reduction, predictions, weights, labels, 1e-7).outputVariable();
+            case "logPoisson": return new LogPoissonLoss(sd, reduction, predictions, weights, labels, false).outputVariable();
+            case "logPoissonFull": return new LogPoissonLoss(sd, reduction, predictions, weights, labels, true).outputVariable();
+            case "meanPairwiseSquaredError": return new MeanPairwiseSquaredErrorLoss(sd, reduction, predictions, weights, labels).outputVariable();
+            case "meanSquaredError": return new MeanSquaredErrorLoss(sd, reduction, predictions, weights, labels).outputVariable();
+            case "sigmoidCrossEntropy": return new SigmoidCrossEntropyLoss(sd, reduction, predictions, weights, labels, 0.0).outputVariable();
+            case "sigmoidCrossEntropySmoothed": return new SigmoidCrossEntropyLoss(sd, reduction, predictions, weights, labels, 0.1).outputVariable();
+            default: throw new IllegalArgumentException(loss);
+        }
     }
 
     private static SDVariable unweightedLoss(SameDiff sd, String loss) {
@@ -168,6 +242,30 @@ public class LossGradientChainRuleTest extends BaseNd4jTestWithBackends {
         return new SoftmaxCrossEntropyWithLogitsLoss(sd, x, sd.var("y", sequence(0.05, 0.03, 3, 4)), axis).outputVariable();
     }
 
+    private static INDArray predictions(String loss) {
+        // log loss needs values in (0, 1); the others stay clear of the kinks of abs, hinge and huber
+        return loss.equals("log") ? sequence(0.12, 0.061, 3, 4) : sequence(-0.83, 0.137, 3, 4);
+    }
+
+    private static INDArray labels(String loss) {
+        if (loss.startsWith("logPoisson")) {
+            return sequence(1.21, 0.17, 3, 4);
+        }
+        return sequence(0.13, 0.061, 3, 4);
+    }
+
+    private static INDArray weights(String loss, String form) {
+        switch (form) {
+            case "none": return null;
+            case "scalar": return Nd4j.scalar(0.7);
+            case "oneElement": return Nd4j.createFromArray(new double[]{0.7}).reshape(1, 1);
+            case "perExample":
+                return sequence(0.4, 0.35, 3, 1);
+            case "perOutput": return sequence(0.4, 0.15, 3, 4);
+            default: throw new IllegalArgumentException(form);
+        }
+    }
+
     private static INDArray sequence(double start, double step, long... shape) {
         int n = (int) Arrays.stream(shape).reduce(1, (a, b) -> a * b);
         double[] v = new double[n];
@@ -178,7 +276,31 @@ public class LossGradientChainRuleTest extends BaseNd4jTestWithBackends {
         return Nd4j.createFromArray(v).reshape('c', shape);
     }
 
+    private static Stream<Arguments> perExampleCases() {
+        return BACKENDS.stream().flatMap(backend -> Arrays.stream(WEIGHTED_LOSSES).flatMap(loss ->
+                weightForms(loss).flatMap(form -> Stream.of(false, true).map(arrayInputs -> Arguments.of(backend,
+                        loss + "_" + form + (arrayInputs ? "_arrayInputs" : ""), loss, form, arrayInputs)))));
+    }
+
+    private static Stream<Arguments> reducedCases() {
+        return BACKENDS.stream().flatMap(backend -> Arrays.stream(WEIGHTED_LOSSES).flatMap(loss ->
+                Arrays.stream(LossReduce.values()).filter(r -> r != LossReduce.NONE).flatMap(reduction ->
+                        Stream.of("none", "scalar", "perExample").map(form -> Arguments.of(backend,
+                                loss + "_" + reduction + "_" + form, loss, reduction, form)))));
+    }
+
+    private static Stream<String> weightForms(String loss) {
+        return loss.equals("cosineDistance") || loss.equals("meanPairwiseSquaredError")
+                ? Stream.of("none", "scalar", "oneElement", "perExample")
+                : Stream.of("none", "scalar", "oneElement", "perExample", "perOutput");
+    }
+
     private static Stream<Arguments> unweightedCases() {
         return BACKENDS.stream().flatMap(backend -> Arrays.stream(UNWEIGHTED_LOSSES).map(l -> Arguments.of(backend, l)));
+    }
+
+    private static Stream<Arguments> terminalCases() {
+        return BACKENDS.stream().flatMap(backend -> Arrays.stream(WEIGHTED_LOSSES).flatMap(loss ->
+                Arrays.stream(LossReduce.values()).map(r -> Arguments.of(backend, loss + "_" + r, loss, r))));
     }
 }

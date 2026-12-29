@@ -27,6 +27,7 @@ import org.nd4j.autodiff.loss.LossReduce;
 import org.nd4j.autodiff.samediff.SDVariable;
 import org.nd4j.autodiff.samediff.SameDiff;
 import org.nd4j.common.base.Preconditions;
+import org.nd4j.common.util.ArrayUtil;
 import org.nd4j.linalg.api.buffer.DataType;
 import org.nd4j.linalg.api.ops.DynamicCustomOp;
 import org.nd4j.linalg.api.ops.impl.transforms.pairwise.arithmetic.bp.AddBpOp;
@@ -157,6 +158,26 @@ public abstract class BaseLossBp extends DynamicCustomOp {
         long[] originalShape = originalWeights.getShape();
         return originalShape == null ? sameDiff.reshape(reduced, sameDiff.shape(originalWeights))
                 : sameDiff.reshape(reduced, originalShape);
+    }
+
+    /**
+     * Sums values that have the shape of the unreduced loss down to the shape of the weights that were
+     * broadcast against it.
+     *
+     * @param loss                       an array in the shape of the unreduced loss
+     * @param weights                    the weights as passed to the loss op
+     * @param values                     values to sum, in the shape of the loss
+     * @param eRankTiedToPredictionsRank true if the loss has one axis less than the predictions
+     */
+    public SDVariable reduceToWeights(SDVariable loss, SDVariable weights, SDVariable values,
+                                      boolean eRankTiedToPredictionsRank) {
+        long[] weightsShape = weights.getShape();
+        if (weightsShape != null && ArrayUtil.prodLong(weightsShape) == 1) {
+            // one weight shared by every loss value, whatever its rank
+            return values.sum().reshape(weightsShape);
+        }
+        return reduceToWeightShape(loss, weights,
+                weightsAtLossShape(eRankTiedToPredictionsRank, arg(0), loss, weights), values);
     }
 
     /**

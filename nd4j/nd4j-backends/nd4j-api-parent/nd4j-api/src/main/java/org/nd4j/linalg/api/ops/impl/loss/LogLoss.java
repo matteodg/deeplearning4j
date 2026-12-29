@@ -24,9 +24,9 @@ import org.nd4j.autodiff.loss.LossReduce;
 import org.nd4j.autodiff.samediff.SDVariable;
 import org.nd4j.autodiff.samediff.SameDiff;
 import org.nd4j.linalg.api.ndarray.INDArray;
+import org.nd4j.linalg.api.ops.impl.loss.bp.BaseLossBp;
 import org.nd4j.linalg.api.ops.impl.loss.bp.LogLossBp;
 
-import java.util.List;
 
 public class LogLoss extends BaseLoss {
     public static final double DEFAULT_EPSILON = 1e-7;
@@ -59,10 +59,8 @@ public class LogLoss extends BaseLoss {
     }
 
     @Override
-    public List<SDVariable> doDiff(List<SDVariable> grad){
-        //No external gradient
-        //Args are: predictions, weights, label
-        return new LogLossBp(sameDiff, lossReduce, arg(0), arg(1), arg(2), epsilon).outputs();
+    protected BaseLossBp lossBp(SDVariable weights) {
+        return new LogLossBp(sameDiff, lossReduce, arg(0), weights, arg(2), epsilon);
     }
 
 }

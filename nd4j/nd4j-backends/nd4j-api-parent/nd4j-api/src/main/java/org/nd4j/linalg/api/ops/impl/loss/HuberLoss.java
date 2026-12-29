@@ -25,9 +25,9 @@ import org.nd4j.autodiff.samediff.SDVariable;
 import org.nd4j.autodiff.samediff.SameDiff;
 import org.nd4j.common.base.Preconditions;
 import org.nd4j.linalg.api.ndarray.INDArray;
+import org.nd4j.linalg.api.ops.impl.loss.bp.BaseLossBp;
 import org.nd4j.linalg.api.ops.impl.loss.bp.HuberLossBp;
 
-import java.util.List;
 
 public class HuberLoss extends BaseLoss {
 
@@ -59,10 +59,8 @@ public class HuberLoss extends BaseLoss {
     }
 
     @Override
-    public List<SDVariable> doDiff(List<SDVariable> grad){
-        //No external gradient
-        //Args are: predictions, weights, label
-        return new HuberLossBp(sameDiff, lossReduce, arg(0), arg(1), arg(2), delta).outputs();
+    protected BaseLossBp lossBp(SDVariable weights) {
+        return new HuberLossBp(sameDiff, lossReduce, arg(0), weights, arg(2), delta);
     }
 
 

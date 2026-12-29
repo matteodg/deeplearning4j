@@ -29,6 +29,7 @@ import org.nd4j.autodiff.samediff.SDVariable;
 import org.nd4j.autodiff.samediff.SameDiff;
 
 import org.nd4j.linalg.api.ndarray.INDArray;
+import org.nd4j.linalg.api.ops.impl.loss.bp.BaseLossBp;
 import org.nd4j.linalg.api.ops.impl.loss.bp.SigmoidCrossEntropyLossBp;
 
 import java.util.*;
@@ -80,13 +81,10 @@ public class SigmoidCrossEntropyLoss extends BaseLoss {
     }
 
     @Override
-    public List<SDVariable> doDiff(List<SDVariable> grad) {
-        // No external gradient
-        // Args are: predictions, weights, label
+    protected BaseLossBp lossBp(SDVariable weights) {
         if (tArguments.size() > 0) {
             this.labelSmoothing = tArguments.get(tArguments.size() - 1);
         }
-        return new SigmoidCrossEntropyLossBp(sameDiff, lossReduce, arg(0), arg(1), arg(2), this.labelSmoothing)
-                .outputs();
+        return new SigmoidCrossEntropyLossBp(sameDiff, lossReduce, arg(0), weights, arg(2), this.labelSmoothing);
     }
 }
