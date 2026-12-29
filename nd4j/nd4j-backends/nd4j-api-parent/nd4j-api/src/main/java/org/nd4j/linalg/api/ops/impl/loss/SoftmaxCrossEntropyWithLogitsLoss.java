@@ -20,6 +20,7 @@
 
 package org.nd4j.linalg.api.ops.impl.loss;
 
+import java.util.Arrays;
 import lombok.NoArgsConstructor;
 import org.nd4j.autodiff.samediff.SDVariable;
 import org.nd4j.autodiff.samediff.SameDiff;
@@ -70,9 +71,12 @@ public class SoftmaxCrossEntropyWithLogitsLoss extends DynamicCustomOp {
 
     @Override
     public List<SDVariable> doDiff(List<SDVariable> grad) {
-        //No external gradient
-        //Args: logits, weights, label
-        return new SoftmaxCrossEntropyWithLogitsLossBp(sameDiff, arg(0), arg(1), classesDim).outputs();
+        //Args: logits, labels. The loss drops the class axis: put it back to apply the upstream gradient
+        SDVariable upstream = sameDiff.expandDims(grad.get(0), classesDim);
+        List<SDVariable> bp = new SoftmaxCrossEntropyWithLogitsLossBp(sameDiff, arg(0), arg(1), classesDim).outputs();
+        return Arrays.asList(
+                bp.get(0).mul(upstream.castTo(bp.get(0).dataType())),
+                bp.get(1).mul(upstream.castTo(bp.get(1).dataType())));
     }
 
     @Override
