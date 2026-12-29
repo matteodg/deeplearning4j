@@ -72,6 +72,18 @@ public class LossGradientChainRuleTest extends BaseNd4jTestWithBackends {
         assertGradients(sd, loss);
     }
 
+    @ParameterizedTest
+    @MethodSource("configs")
+    public void testCtcLossInsideGraph(Nd4jBackend backend) {
+        SameDiff sd = SameDiff.create();
+        SDVariable logits = sd.var("logits", sequence(-1.3, 0.37, 2, 4, 4));
+        SDVariable loss = new CtcLoss(sd, sd.constant("targets", Nd4j.createFromArray(new int[]{1, 2, 3, 1}).reshape(2, 2)),
+                sd.nn.logSoftmax(logits, 2), sd.constant("targetLengths", Nd4j.createFromArray(new int[]{2, 1})),
+                sd.constant("logitLengths", Nd4j.createFromArray(new int[]{4, 3})), 0).outputVariable();
+        useInsideGraph(loss);
+        assertGradients(sd, "ctc");
+    }
+
     /** All three gradients of the projected feature loss, differentiated once more. */
     @ParameterizedTest
     @MethodSource("configs")

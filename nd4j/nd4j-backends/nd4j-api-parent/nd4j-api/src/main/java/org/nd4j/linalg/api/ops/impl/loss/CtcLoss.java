@@ -58,9 +58,15 @@ public class CtcLoss extends DynamicCustomOp {
 
     @Override
     public List<SDVariable> doDiff(List<SDVariable> grad) {
-        //No external gradient
-        //Args are: predictions, weights, label
-        return new CtcLossBp(sameDiff,  arg(0), arg(1), arg(2),arg(3), getIArgument(0).intValue()).outputs();
+        //Args are: target labels, logits, target label lengths, logit lengths. Only the logits [batch, frames, classes]
+        //have a gradient; there is one loss, and so one upstream gradient, per batch element
+        SDVariable logitsGrad = new CtcLossBp(sameDiff, arg(0), arg(1), arg(2), arg(3), getIArgument(0).intValue()).outputVariable();
+        SDVariable upstream = sameDiff.expandDims(sameDiff.expandDims(grad.get(0), -1), -1);
+        return Arrays.asList(
+                sameDiff.zerosLike(arg(0)),
+                logitsGrad.mul(upstream.castTo(arg(1).dataType())),
+                sameDiff.zerosLike(arg(2)),
+                sameDiff.zerosLike(arg(3)));
     }
 
     @Override
