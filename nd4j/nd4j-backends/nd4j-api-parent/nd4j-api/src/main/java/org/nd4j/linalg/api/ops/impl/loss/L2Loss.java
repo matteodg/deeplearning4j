@@ -65,9 +65,9 @@ public class L2Loss extends DynamicCustomOp {
     }
 
     @Override
-    public List<SDVariable> doDiff(List<SDVariable> grad){
+    public List<SDVariable> doDiff(List<SDVariable> grad) {
         //L2 loss: L = 1/2 * sum(x_i^2)
-        //dL/dxi = xi
-        return Collections.singletonList(sameDiff.identity(arg()));
+        //dL/dxi = xi, times the upstream gradient of this scalar
+        return Collections.singletonList(arg().mul(grad.get(0).castTo(arg().dataType())));
     }
 }
