@@ -92,7 +92,12 @@ public class ContrastiveLoss extends DynamicCustomOp {
 
     @Override
     public List<SDVariable> doDiff(List<SDVariable> grad) {
-        return Arrays.asList(new ContrastiveLossBp(sameDiff, arg(0), arg(1), temperature).outputVariables());
+        // ContrastiveLossBp returns the gradients of the loss itself; apply the upstream gradient of this scalar
+        SDVariable upstream = grad.get(0);
+        SDVariable[] bp = new ContrastiveLossBp(sameDiff, arg(0), arg(1), temperature).outputVariables();
+        return Arrays.asList(
+                bp[0].mul(upstream.castTo(arg(0).dataType())),
+                bp[1].mul(upstream.castTo(arg(1).dataType())));
     }
 
     @Override

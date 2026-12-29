@@ -47,7 +47,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 public class LossGradientChainRuleTest extends BaseNd4jTestWithBackends {
 
     private static final String[] UNWEIGHTED_LOSSES = {"sparseSoftmax", "sparseSoftmaxRank3", "softmaxWithLogits",
-            "softmaxWithLogitsLastAxis", "softmaxWithLogitsAxis0", "l2"};
+            "softmaxWithLogitsLastAxis", "softmaxWithLogitsAxis0", "l2", "contrastive"};
 
     private DataType initialDataType;
 
@@ -122,6 +122,8 @@ public class LossGradientChainRuleTest extends BaseNd4jTestWithBackends {
             case "softmaxWithLogitsLastAxis": return softmaxWithLogits(sd, x, -1);
             case "softmaxWithLogitsAxis0": return softmaxWithLogits(sd, x, 0);
             case "l2": return new L2Loss(sd, x).outputVariable();
+            case "contrastive":
+                return new ContrastiveLoss(sd, x, sd.var("y", sequence(0.9, -0.23, 3, 4)), 0.7).outputVariable();
             default: throw new IllegalArgumentException(loss);
         }
     }
